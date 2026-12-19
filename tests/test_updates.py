@@ -20,6 +20,22 @@ def package(extra=None):
     return stream.getvalue()
 
 class UpdatesTests(unittest.TestCase):
+    def test_update_check_preserves_chinese_release_notes(self):
+        base='https://github.com/'+update.REPOSITORY+'/releases/download/v2.0.0/'
+        notes='新增更新日志\n修复启动问题，保留用户设置。'
+        release={'tag_name':'v2.0.0','body':notes,'assets':[
+            {'name':'update.json','browser_download_url':base+'update.json'},
+            {'name':'package.zip','browser_download_url':base+'package.zip'}]}
+        manifest={'version':'2.0.0','tag':'v2.0.0','url':base+'package.zip','sha256':'a'*64}
+        with patch.object(update,'request_json',side_effect=[release,manifest]):
+            result=update.check_update()
+            self.assertTrue(result['available'])
+            self.assertEqual(result['notes'],notes)
+        with patch.object(update,'VERSION','2.0.0'),patch.object(update,'request_json',return_value=release):
+            result=update.check_update()
+            self.assertFalse(result['available'])
+            self.assertEqual(result['notes'],notes)
+
     def test_versions_and_trusted_repository(self):
         self.assertGreater(update.version_tuple('1.10.0'),update.version_tuple('1.9.0'))
         for value in ('../1.0.0','1.0.0-beta','latest'):

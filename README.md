@@ -27,6 +27,10 @@ Windows 本地定时任务管理工具。用于启动用户自行安装的雷小
 
 ## 更新说明
 
+### v1.0.7 中文更新日志
+
+检查更新时显示新版中文说明；升级后首次打开自动显示当前版本日志，关闭后不重复提示。左侧“更新日志”可离线查看当前版本变化。发布前必须在 `src/release_notes.py` 为新版本填写面向用户的说明，构建会检查缺失内容；同一份说明用于App和GitHub Release，替代自动生成的提交记录。
+
 ### v1.0.6 新应用图标
 
 替换为紫色渐变、白色闪电与环形时钟意象的原创圆角图标。桌面程序、窗口与任务栏共用新图标，内含16至256像素的九种尺寸。设计源文件位于 `assets/app-icon.svg`，运行 `scripts/render_icon.ps1` 可重新生成透明预览和Windows图标。
@@ -57,7 +61,7 @@ Windows 本地定时任务管理工具。用于启动用户自行安装的雷小
 
 ## 日常维护与发布
 
-代码位于 `src/`，测试位于 `tests/`。修改 `src/version.py` 中的 `VERSION`（例如 `1.0.1`），提交后推送同名标签 `v1.0.1`。GitHub Actions 会在 Windows 上测试、打包，并发布 ZIP 与 `update.json`。标签必须与版本文件一致。
+代码位于 `src/`，测试位于 `tests/`。修改 `src/version.py` 中的 `VERSION`，并在 `src/release_notes.py` 的 `NOTES` 中添加同版本中文更新日志，提交后推送同名标签。GitHub Actions 会在 Windows 上测试、打包，并发布 ZIP 与 `update.json`，发布页与App显示同一份更新说明。标签必须与版本文件一致；缺少更新日志会阻止发布。
 
 ```powershell
 python -m venv .venv

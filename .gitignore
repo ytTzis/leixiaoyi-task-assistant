@@ -10,6 +10,7 @@ dist/
 *.log
 *.lock
 .updates/
+.release-notes-seen
 app_settings.json
 app_self_test.json
 account.ini

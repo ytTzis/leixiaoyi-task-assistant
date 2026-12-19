@@ -9,6 +9,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 from version import VERSION,REPOSITORY
 from update_client import ALLOWED_FILES
+from release_notes import current_notes
+release_notes = current_notes()  # Refuse to publish a version without user-facing notes.
 out=ROOT/'dist'/'app'
 out.mkdir(parents=True,exist_ok=True)
 for source,name in [('task_app.py','LeiXiaoYiAssistant'),('run_daily.py','automation')]:
@@ -24,4 +26,5 @@ with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as bundle:
         bundle.write(out/name,name)
 manifest={'version':VERSION,'tag':'v'+VERSION,'url':f'https://github.com/{REPOSITORY}/releases/download/v{VERSION}/{asset}','sha256':hashlib.sha256(archive.read_bytes()).hexdigest()}
 (ROOT/'dist'/'update.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+(ROOT/'dist'/'release-notes.md').write_text(release_notes,encoding='utf-8')
 print(archive)

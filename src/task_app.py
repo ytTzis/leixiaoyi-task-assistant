@@ -18,6 +18,7 @@ from process_catalog import application_catalog,filter_applications,icon_png_for
 from app_config import load_executable, save_executable
 from version import VERSION, REPOSITORY
 from update_client import check_update, download_update, start_installer
+from release_notes import current_notes, should_show, mark_seen
 from powershell_runner import task_call
 
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
@@ -93,6 +94,8 @@ class TaskApp(tk.Tk):
         self.after(80, self.refresh)
         self.after(100, self._drain)
         self.after(10000, self._auto_refresh)
+        if getattr(sys, 'frozen', False):
+            self.after(600, self._show_new_release)
 
     def _style(self):
         style = ttk.Style(self)
@@ -122,6 +125,7 @@ class TaskApp(tk.Tk):
         tk.Button(sidebar, text='软件位置', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_location).pack(fill='x', padx=12, pady=3)
         tk.Button(sidebar, text='游戏保护', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_game_protection).pack(fill='x', padx=12, pady=3)
         tk.Button(sidebar, text='检查更新', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_updates).pack(fill='x', padx=12, pady=3)
+        tk.Button(sidebar, text='更新日志', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_changelog).pack(fill='x', padx=12, pady=3)
         bottom = tk.Frame(sidebar, bg='#24273D')
         bottom.pack(side='bottom', fill='x', padx=25, pady=26)
         self.label(bottom, 'WINDOWS 本地运行', size=9, bg='#24273D', fg='#959CB9').pack(anchor='w')
@@ -609,6 +613,37 @@ class TaskApp(tk.Tk):
         ttk.Button(buttons,text='取消',style='Soft.TButton',command=dialog.destroy).pack(side='left',padx=10)
         return dialog
 
+    def _show_new_release(self):
+        if should_show(ROOT/'.release-notes-seen'):
+            self.open_changelog()
+
+    def open_changelog(self):
+        old=getattr(self,'_changelog_window',None)
+        if old is not None and old.winfo_exists():
+            old.lift()
+            return old
+        dialog=tk.Toplevel(self)
+        self._changelog_window=dialog
+        dialog.title('更新日志 · v'+VERSION)
+        dialog.geometry('680x480')
+        dialog.minsize(540,380)
+        dialog.configure(bg=BG)
+        self.label(dialog,'本次更新了什么',size=18,bold=True,bg=BG).pack(anchor='w',padx=24,pady=(24,8))
+        self.label(dialog,'当前版本 v'+VERSION,fg=MUTED,bg=BG).pack(anchor='w',padx=24,pady=(0,16))
+        text=scrolledtext.ScrolledText(dialog,wrap='word',font=('Microsoft YaHei UI',11),relief='flat',padx=16,pady=14)
+        text.pack(fill='both',expand=True,padx=24)
+        text.insert('1.0',current_notes())
+        text.configure(state='disabled')
+        def close():
+            try:
+                mark_seen(ROOT/'.release-notes-seen')
+            except OSError:
+                self.notice.set('无法保存更新日志阅读状态，下次打开可能再次提示。')
+            dialog.destroy()
+        ttk.Button(dialog,text='知道了',style='Accent.TButton',command=close).pack(anchor='e',padx=24,pady=18)
+        dialog.protocol('WM_DELETE_WINDOW',close)
+        return dialog
+
     def open_updates(self):
         old=getattr(self,'_updates_window',None)
         if old is not None and old.winfo_exists():
@@ -617,14 +652,17 @@ class TaskApp(tk.Tk):
         dialog=tk.Toplevel(self)
         self._updates_window=dialog
         dialog.title('检查更新')
-        dialog.geometry('660x420')
+        dialog.geometry('680x510')
+        dialog.minsize(580,450)
         dialog.configure(bg=BG)
         self.label(dialog,'应用更新',size=18,bold=True,bg=BG).pack(anchor='w',padx=24,pady=(24,8))
         self.label(dialog,'当前版本 '+VERSION+'  ·  '+REPOSITORY,fg=MUTED,bg=BG).pack(anchor='w',padx=24)
         status=self.label(dialog,'点击检查，读取项目正式发布的最新版本。',bg=BG,wraplength=600,justify='left')
         status.pack(anchor='w',padx=24,pady=15)
-        notes=scrolledtext.ScrolledText(dialog,height=8,wrap='word',font=('Microsoft YaHei UI',10),relief='flat')
+        self.label(dialog,'更新日志',bold=True,bg=BG).pack(anchor='w',padx=24,pady=(0,8))
+        notes=scrolledtext.ScrolledText(dialog,height=8,wrap='word',font=('Microsoft YaHei UI',10),relief='flat',padx=12,pady=12)
         notes.pack(fill='both',expand=True,padx=24)
+        notes.insert('1.0',current_notes())
         notes.configure(state='disabled')
         row=tk.Frame(dialog,bg=BG)
         row.pack(fill='x',padx=24,pady=18)
@@ -661,7 +699,7 @@ class TaskApp(tk.Tk):
                     status.configure(text='发现新版本 '+result['version'] if result['available'] else '当前已是最新版本。')
                     notes.configure(state='normal')
                     notes.delete('1.0','end')
-                    notes.insert('1.0',result.get('notes',''))
+                    notes.insert('1.0','版本 v'+result['version']+'\n\n'+((result.get('notes') or '').strip() or '此版本未提供更新说明。'))
                     notes.configure(state='disabled')
                     if result['available']:
                         install_button.configure(state='normal')
