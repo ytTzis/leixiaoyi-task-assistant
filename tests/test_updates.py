@@ -54,4 +54,14 @@ class UpdatesTests(unittest.TestCase):
             self.assertEqual(app.read_bytes(),b'old app')
             self.assertFalse((Path(directory)/'.updates'/'2.0.0'/'stage').exists())
 
+    def test_installer_launch_requests_a_fresh_frozen_instance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            stage=root/'.updates'/'2.0.0'/'stage'
+            stage.mkdir(parents=True)
+            (root/'updater.ps1').write_text('# trusted helper',encoding='utf-8')
+            with patch.object(update,'ROOT',root),patch.object(update.sys,'frozen',True,create=True),patch.object(update.subprocess,'Popen') as spawn:
+                update.start_installer(stage)
+                self.assertEqual(spawn.call_args.kwargs['env']['PYINSTALLER_RESET_ENVIRONMENT'],'1')
+
 if __name__=='__main__': unittest.main()

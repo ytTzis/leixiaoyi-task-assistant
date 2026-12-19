@@ -43,5 +43,8 @@ try {
     $failure | Out-String | Set-Content -LiteralPath (Join-Path $Root 'update.log') -Encoding UTF8
 } finally {
     if ($restoreEnabled) { Enable-ScheduledTask -TaskName 'Codex-LeiXiaoYi-Daily-1500' | Out-Null }
-    if (-not $NoRestart) { Start-Process -FilePath (Join-Path $Root 'LeiXiaoYiAssistant.exe') }
+    if (-not $NoRestart) {
+        $env:PYINSTALLER_RESET_ENVIRONMENT='1'
+        Start-Process -FilePath (Join-Path $Root 'LeiXiaoYiAssistant.exe')
+    }
 }

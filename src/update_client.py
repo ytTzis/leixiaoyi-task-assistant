@@ -112,4 +112,6 @@ def start_installer(stage):
     command=[str(pwsh) if pwsh.exists() else 'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(worker),'-Root',str(ROOT),'-Stage',str(stage),'-ParentId',str(os.getpid())]
     env=dict(os.environ)
     env.pop('PSModulePath',None)
+    # The restart must be a fresh onefile instance, not a child of the exiting app.
+    env['PYINSTALLER_RESET_ENVIRONMENT']='1'
     return subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW,env=env)
