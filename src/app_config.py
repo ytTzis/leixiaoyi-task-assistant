@@ -18,7 +18,7 @@ def load_executable(settings_file=None):
     data = json.loads(file.read_text(encoding='utf-8-sig'))
     if not isinstance(data, dict):
         raise ValueError('软件位置配置无效，请在“软件位置”窗口重新保存。')
-    value = data.get('executable_path')
+    value = data.get('executable_path',str(DEFAULT_EXECUTABLE))
     if not isinstance(value, str) or not value.strip():
         raise ValueError('软件位置配置无效，请在“软件位置”窗口重新保存。')
     return Path(value)
@@ -45,6 +45,11 @@ def save_executable(value, settings_file=None):
         data = {}
     data['executable_path'] = str(path)
     data['version'] = 1
+    write_settings(data,file)
+    return path
+
+def write_settings(data,settings_file=None):
+    file = Path(settings_file) if settings_file is not None else SETTINGS_FILE
     temporary = None
     try:
         with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=file.parent, prefix='app-settings-', suffix='.tmp', delete=False) as stream:
@@ -56,7 +61,6 @@ def save_executable(value, settings_file=None):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return path
 
 def process_executable(pid):
     api = ctypes.WinDLL('kernel32', use_last_error=True)

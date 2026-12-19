@@ -9,9 +9,10 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox, scrolledtext, filedialog
+from tkinter import ttk, messagebox, scrolledtext, filedialog, simpledialog
 from datetime import datetime
-from game_guard import running_games
+from game_guard import running_games, list_processes
+from game_settings import load_games,save_games,add_process,DISCLAIMER,OWN_PROGRAMS
 from app_config import load_executable, save_executable
 from version import VERSION, REPOSITORY
 from update_client import check_update, download_update, start_installer
@@ -23,7 +24,6 @@ INK = '#202338'
 MUTED = '#72788E'
 ACCENT = '#6657D9'
 GREEN = '#168565'
-GAME_LABELS = [('三角洲行动', ('deltaforce',)), ('英雄联盟', ('league',)), ('无畏契约', ('valorant', '无畏契约'))]
 
 def valid_time(value):
     return bool(re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value))
@@ -56,6 +56,7 @@ def backend(action='status', daily_time=None):
         }
         raise RuntimeError(translations.get(error, error))
     data['games'] = running_games()
+    data['game_rules'] = load_games()
     data['executable_path'] = str(load_executable())
     return data
 
@@ -117,6 +118,7 @@ class TaskApp(tk.Tk):
             b.pack(fill='x', padx=12, pady=3)
             self.nav[key] = b
         tk.Button(sidebar, text='软件位置', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_location).pack(fill='x', padx=12, pady=3)
+        tk.Button(sidebar, text='游戏保护', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_game_protection).pack(fill='x', padx=12, pady=3)
         tk.Button(sidebar, text='检查更新', anchor='w', padx=24, pady=14, bd=0, relief='flat', fg='#CDD0E0', bg='#24273D', activebackground='#363952', activeforeground='white', cursor='hand2', command=self.open_updates).pack(fill='x', padx=12, pady=3)
         bottom = tk.Frame(sidebar, bg='#24273D')
         bottom.pack(side='bottom', fill='x', padx=25, pady=26)
@@ -179,16 +181,14 @@ class TaskApp(tk.Tk):
         self.toggle_btn.pack(side='left', padx=12)
         guard = self.card(page)
         guard.pack(fill='x', pady=(18, 0))
-        self.label(guard, '游戏保护', size=13, bold=True).pack(anchor='w', padx=20, pady=(17, 5))
+        guard_header=tk.Frame(guard,bg='white')
+        guard_header.pack(fill='x',padx=20,pady=(12,4))
+        self.label(guard_header, '游戏保护', size=13, bold=True).pack(side='left')
+        ttk.Button(guard_header,text='管理游戏',style='Soft.TButton',command=self.open_game_protection).pack(side='right')
         self.label(guard, '任意一款游戏或其客户端仍在运行，就暂缓启动。', size=9, fg=MUTED).pack(anchor='w', padx=20)
-        self.game_labels = {}
-        game_row = tk.Frame(guard, bg='white')
-        game_row.pack(fill='x', padx=20, pady=(15, 12))
-        for title, prefixes in GAME_LABELS:
-            item = self.label(game_row, f'{title}  ·  检测中', size=9, bg='#F1F3F8', padx=12, pady=8)
-            item.pack(side='left', padx=(0, 8))
-            self.game_labels[title] = item
-        self.label(guard, '全部退出 30 秒后继续；点击“开始”后脚本退出，小伊自行运行。', size=9, fg=MUTED, wraplength=690, justify='left').pack(anchor='w', padx=20, pady=(0, 17))
+        self.game_summary=self.label(guard,'正在读取游戏名单…',fg=GREEN,wraplength=690,justify='left')
+        self.game_summary.pack(anchor='w',padx=20,pady=(10,8))
+        self.label(guard,DISCLAIMER,size=9,fg=MUTED,wraplength=690,justify='left').pack(anchor='w',padx=20,pady=(0,14))
         self.label(page, '显示位置：优先显示器 2，不可用时使用显示器 1。', bg=BG, fg=MUTED, size=9).pack(anchor='w', pady=(16, 0))
 
     def _logs(self):
@@ -207,7 +207,7 @@ class TaskApp(tk.Tk):
             ('无需常驻', '助手只管理现有的 Windows 任务。关闭本窗口后，定时运行仍然有效。'),
             ('运行前', '保持电脑开机、未休眠，Windows 已登录且桌面解锁。网络应正常；提前关闭已有的雷小伊窗口。'),
             ('自动执行流程', '处理启动提示 → 等待数据更新完成或无需更新 → 选择首个账号 → 登录成功 → 点击开始 → 脚本退出。雷小伊不会被自动关闭。'),
-            ('保护范围', '三角洲行动、英雄联盟客户端及对局、无畏契约登录器及游戏。全部退出 30 秒后继续。脚本退出后不再监控游戏。'),
+            ('保护范围', '在“游戏保护”窗口管理启用的游戏进程。默认保留三款游戏，支持自选程序。全部退出 30 秒后继续；脚本退出后不再监控。'),
             ('暂停的含义', '暂停只阻止之后的定时触发，不会终止已经运行的任务，也不会关闭雷小伊。'),
             ('保留文件', '请将助手保留在原自动化文件夹中，不要单独移动 EXE。首次打开时的管理员确认用于修改 Windows 任务。'),
         ]
@@ -311,9 +311,13 @@ class TaskApp(tk.Tk):
         if not self.time_touched:
             self.time_var.set(d.get('time','00:10'))
         self.local_hint.configure(text='电脑本地的下次时间：'+(d.get('nextLocal') or '暂无')+'  ·  北京时间每日 '+d.get('time','00:10'))
-        for title,prefixes in GAME_LABELS:
-            active=any(any(prefix in name.casefold() for prefix in prefixes) for name in games)
-            self.game_labels[title].configure(text=title+('  ·  运行中' if active else '  ·  未运行'),fg='#B06C17' if active else GREEN,bg='#FFF3DC' if active else '#EDF7F3')
+        rules=d.get('game_rules',[])
+        enabled=[g for g in rules if g['enabled']]
+        live={name.casefold() for name in games}
+        active=sum(bool(set(g['process_names'])&live) for g in enabled)
+        names='、'.join(g['name'][:14] for g in enabled[:3])+(' 等' if len(enabled)>3 else '')
+        summary=f'已启用 {len(enabled)} / {len(rules)} 项 · 当前运行 {active} 项'+('  |  '+names if names else '  |  未启用任何保护')
+        self.game_summary.configure(text=summary,fg='#B06C17' if active else GREEN)
         self.update_logs()
 
     def save_time(self):
@@ -336,6 +340,156 @@ class TaskApp(tk.Tk):
         path=ROOT/'daily.log'
         if path.exists():
             os.startfile(str(path))
+
+    def open_game_protection(self, show=True):
+        previous=getattr(self,'_games_window',None)
+        if previous is not None and previous.winfo_exists():
+            if show: previous.deiconify(); previous.lift()
+            return previous
+        try:
+            load_games()
+        except (ValueError,OSError) as exc:
+            messagebox.showerror('无法读取保护名单',str(exc),parent=self)
+            return None
+        dialog=tk.Toplevel(self)
+        self._games_window=dialog
+        dialog.title('游戏保护 · 雷小伊任务助手')
+        dialog.geometry('900x620')
+        dialog.minsize(840,580)
+        dialog.configure(bg=BG)
+        dialog.transient(self)
+        if not show: dialog.withdraw()
+        self.label(dialog,'管理游戏保护',size=17,bold=True,bg=BG).pack(anchor='w',padx=24,pady=(22,6))
+        self.label(dialog,'按程序名称检测；名单中的启用项全部退出 30 秒后再继续。修改会自动保存。',fg=MUTED,bg=BG,wraplength=850,justify='left').pack(anchor='w',padx=24,pady=(0,12))
+        table_frame=tk.Frame(dialog,bg=BG)
+        table_frame.pack(fill='both',expand=True,padx=24)
+        tree=ttk.Treeview(table_frame,columns=('name','enabled','processes'),show='headings',selectmode='browse',height=10)
+        for column,title,width in [('name','游戏名称',170),('enabled','保护',85),('processes','检测的程序（双击查看完整名单）',520)]:
+            tree.heading(column,text=title)
+            tree.column(column,width=width,minwidth=70)
+        bar=ttk.Scrollbar(table_frame,orient='vertical',command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        tree.pack(side='left',fill='both',expand=True)
+        bar.pack(side='right',fill='y')
+        note=self.label(dialog,'可添加自己的游戏；删除保护项不会删除电脑里的程序。',fg=MUTED,bg=BG,wraplength=850,justify='left')
+        note.pack(anchor='w',padx=24,pady=(10,6))
+        row=tk.Frame(dialog,bg=BG)
+        row.pack(fill='x',padx=24,pady=(4,12))
+        def rules(): return load_games()
+        def rebuild():
+            selected=tree.selection()
+            tree.delete(*tree.get_children())
+            for item in rules():
+                tree.insert('', 'end',iid=item['id'],values=(item['name'],'已启用' if item['enabled'] else '已关闭','；'.join(item['process_names'])))
+            if selected and tree.exists(selected[0]): tree.selection_set(selected[0])
+        def persist(items,message):
+            try:
+                save_games(items)
+                rebuild()
+                note.configure(text=message,fg=GREEN)
+                self.refresh()
+            except (ValueError,OSError) as exc:
+                messagebox.showerror('无法保存保护名单',str(exc),parent=dialog)
+        def selected_rule():
+            selection=tree.selection()
+            if not selection:
+                messagebox.showinfo('选择游戏','请先在列表中选择一个游戏。',parent=dialog)
+                return None
+            return next((item for item in rules() if item['id']==selection[0]),None)
+        def add_names(names):
+            try:
+                items=rules()
+                for name in names: items=add_process(items,name)
+                persist(items,'已添加或启用所选程序。重复程序不会额外创建条目。')
+            except (ValueError,OSError) as exc:
+                messagebox.showerror('无法添加游戏',str(exc),parent=dialog)
+        def browse():
+            paths=filedialog.askopenfilenames(parent=dialog,title='选择游戏 EXE（可多选）',filetypes=[('Windows 程序','*.exe')])
+            if paths:
+                if any(Path(p).suffix.casefold()!='.exe' or not Path(p).is_file() for p in paths):
+                    messagebox.showerror('无法添加','请选择存在的 EXE 文件。',parent=dialog)
+                    return
+                add_names([Path(p).name for p in paths])
+        def choose_running():
+            picker=tk.Toplevel(dialog)
+            picker.title('从正在运行的程序添加')
+            picker.geometry('760x500')
+            picker.configure(bg=BG)
+            picker.transient(dialog)
+            self.label(picker,'先打开游戏，再搜索它的程序名称。可按 Ctrl 多选。',bg=BG,fg=MUTED).pack(anchor='w',padx=20,pady=(18,10))
+            self.label(picker,'启动器可能常驻；建议选择实际对局程序。助手自身不会显示在候选中。',bg=BG,fg=MUTED,size=9).pack(anchor='w',padx=20,pady=(0,10))
+            search=tk.StringVar(picker)
+            ttk.Entry(picker,textvariable=search).pack(fill='x',padx=20,pady=(0,10),ipady=5)
+            holder=tk.Frame(picker,bg=BG)
+            holder.pack(fill='both',expand=True,padx=20)
+            candidates=ttk.Treeview(holder,columns=('name','pids'),show='headings',selectmode='extended',height=12)
+            candidates.heading('name',text='程序名称')
+            candidates.heading('pids',text='进程 ID')
+            candidates.column('name',width=460)
+            candidates.column('pids',width=180)
+            scroll=ttk.Scrollbar(holder,orient='vertical',command=candidates.yview)
+            candidates.configure(yscrollcommand=scroll.set)
+            candidates.pack(side='left',fill='both',expand=True)
+            scroll.pack(side='right',fill='y')
+            snapshot=[]
+            def filter_list(*_):
+                candidates.delete(*candidates.get_children())
+                query=search.get().casefold().strip()
+                grouped={}
+                for process in snapshot:
+                    name=process['name']
+                    if not name.casefold().endswith('.exe') or name.casefold() in OWN_PROGRAMS or name.casefold().startswith('雷小伊任务助手'): continue
+                    if query and query not in name.casefold(): continue
+                    grouped.setdefault(name,[]).append(str(process['pid']))
+                for name in sorted(grouped,key=str.casefold): candidates.insert('', 'end',values=(name,', '.join(grouped[name])))
+            def refresh_processes():
+                try:
+                    snapshot[:]=list_processes()
+                    filter_list()
+                except OSError as exc: messagebox.showerror('无法读取进程',str(exc),parent=picker)
+            def add_selected():
+                names=[candidates.item(item,'values')[0] for item in candidates.selection()]
+                if not names:
+                    messagebox.showinfo('请选择程序','请先选择要保护的游戏程序。',parent=picker)
+                    return
+                add_names(names)
+                picker.destroy()
+            controls=tk.Frame(picker,bg=BG)
+            controls.pack(fill='x',padx=20,pady=16)
+            ttk.Button(controls,text='刷新进程',style='Soft.TButton',command=refresh_processes).pack(side='left')
+            ttk.Button(controls,text='添加所选',style='Accent.TButton',command=add_selected).pack(side='right')
+            search.trace_add('write',filter_list)
+            refresh_processes()
+        def toggle():
+            item=selected_rule()
+            if item is None: return
+            items=rules()
+            for game in items:
+                if game['id']==item['id']: game['enabled']=not game['enabled']
+            persist(items,'保护状态已保存；等待中的任务会在下次检查时读取新名单。')
+        def rename():
+            item=selected_rule()
+            if item is None: return
+            name=simpledialog.askstring('游戏名称','为此保护项设置名称：',initialvalue=item['name'],parent=dialog)
+            if name is None: return
+            items=rules()
+            for game in items:
+                if game['id']==item['id']: game['name']=name
+            persist(items,'游戏名称已保存。')
+        def remove():
+            item=selected_rule()
+            if item is None: return
+            if messagebox.askyesno('删除保护项','删除“'+item['name']+'”的保护？\n这不会删除游戏文件。',parent=dialog):
+                persist([g for g in rules() if g['id']!=item['id']],'保护项已删除。')
+        def details(_):
+            item=selected_rule()
+            if item: messagebox.showinfo(item['name'],'检测以下程序：\n\n'+'\n'.join(item['process_names']),parent=dialog)
+        tree.bind('<Double-1>',details)
+        for title,action in [('从运行中选择',choose_running),('浏览 EXE 添加',browse),('启用 / 关闭',toggle),('修改名称',rename),('删除',remove)]:
+            ttk.Button(row,text=title,style='Soft.TButton',command=action).pack(side='left',padx=(0,8))
+        self.label(dialog,DISCLAIMER,bg=BG,fg=MUTED,size=9,wraplength=850,justify='left').pack(anchor='w',padx=24,pady=(0,18))
+        rebuild()
+        return dialog
 
     def open_location(self, show=True):
         existing = getattr(self, '_location_window', None)
@@ -464,17 +618,19 @@ class TaskApp(tk.Tk):
 if __name__=='__main__':
     if '--self-test' in sys.argv or '--verify-app' in sys.argv:
         result=backend()
-        report={'task_found':result.get('exists'), 'time_beijing':result.get('time'), 'enabled':result.get('enabled'), 'state':result.get('state'), 'unlimited_wait':result.get('unlimitedWait'), 'games':result.get('games'), 'executable_path':result.get('executable_path'), 'valid_time_checks':all(valid_time(t) for t in ['00:10','14:05','23:59']) and not any(valid_time(t) for t in ['24:00','12:60','1:10'])}
+        report={'task_found':result.get('exists'), 'time_beijing':result.get('time'), 'enabled':result.get('enabled'), 'state':result.get('state'), 'unlimited_wait':result.get('unlimitedWait'), 'games':result.get('games'), 'game_rules_count':len(result.get('game_rules',[])), 'executable_path':result.get('executable_path'), 'valid_time_checks':all(valid_time(t) for t in ['00:10','14:05','23:59']) and not any(valid_time(t) for t in ['24:00','12:60','1:10'])}
         (ROOT/'app_self_test.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(report,ensure_ascii=False))
         if '--verify-app' in sys.argv:
             app=TaskApp()
             app.withdraw()
             location = app.open_location(show=False)
+            games_window = app.open_game_protection(show=False)
             def finish_check():
                 report['ui_constructed']=bool(app.winfo_exists())
                 report['ui_status_loaded']=bool(app.data.get('exists'))
                 report['location_window_constructed']=bool(location.winfo_exists())
+                report['game_window_constructed']=bool(games_window and games_window.winfo_exists())
                 (ROOT/'app_self_test.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
                 app.destroy()
             app.after(3500,finish_check)

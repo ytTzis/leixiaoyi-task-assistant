@@ -3,18 +3,8 @@ import ctypes
 from ctypes import wintypes
 import logging
 import time
+from game_settings import load_games, match_processes
 
-GAME_NAMES = frozenset({
-    'deltaforceclient.exe',
-    'deltaforceclient-win64-shipping.exe',
-    'leagueclient.exe',
-    'leagueclientux.exe',
-    'leagueclientuxrender.exe',
-    'league of legends.exe',
-    'valorant.exe',
-    'valorant-win64-shipping.exe',
-    '无畏契约登录器.exe',
-})
 POLL_SECONDS = 10
 CLEAR_SECONDS = 30
 
@@ -27,7 +17,7 @@ class ProcessEntry(ctypes.Structure):
         ('dwFlags', wintypes.DWORD), ('szExeFile', wintypes.WCHAR * 260),
     ]
 
-def running_games():
+def list_processes():
     api = ctypes.WinDLL('kernel32', use_last_error=True)
     api.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     api.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -42,18 +32,21 @@ def running_games():
         entry.dwSize = ctypes.sizeof(entry)
         if not api.Process32FirstW(snapshot, ctypes.byref(entry)):
             raise ctypes.WinError(ctypes.get_last_error())
-        matches = []
+        processes = []
         while True:
-            if entry.szExeFile.casefold() in GAME_NAMES:
-                matches.append(entry.szExeFile)
+            processes.append({'name':entry.szExeFile,'pid':int(entry.th32ProcessID)})
             if not api.Process32NextW(snapshot, ctypes.byref(entry)):
                 error = ctypes.get_last_error()
                 if error != 18:  # ERROR_NO_MORE_FILES
                     raise ctypes.WinError(error)
                 break
-        return matches
+        return processes
     finally:
         api.CloseHandle(snapshot)
+
+def running_games():
+    rules=load_games()
+    return match_processes(list_processes(),rules)
 
 def wait_until_game_exits():
     """Return time spent waiting; require a stable exit after a game is seen."""
