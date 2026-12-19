@@ -1,5 +1,6 @@
 """Desktop manager for the existing local LeiXiaoYi scheduled task."""
 import ctypes
+import base64
 import json
 import os
 from pathlib import Path
@@ -11,8 +12,9 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext, filedialog, simpledialog
 from datetime import datetime
-from game_guard import running_games, list_processes
-from game_settings import load_games,save_games,add_process,DISCLAIMER,OWN_PROGRAMS
+from game_guard import running_games
+from game_settings import load_games,save_games,add_process,DISCLAIMER
+from process_catalog import application_catalog,filter_applications,icon_png_for_process
 from app_config import load_executable, save_executable
 from version import VERSION, REPOSITORY
 from update_client import check_update, download_update, start_installer
@@ -413,40 +415,95 @@ class TaskApp(tk.Tk):
         def choose_running():
             picker=tk.Toplevel(dialog)
             picker.title('从正在运行的程序添加')
-            picker.geometry('760x500')
+            picker.geometry('940x590')
+            picker.minsize(820,510)
             picker.configure(bg=BG)
             picker.transient(dialog)
-            self.label(picker,'先打开游戏，再搜索它的程序名称。可按 Ctrl 多选。',bg=BG,fg=MUTED).pack(anchor='w',padx=20,pady=(18,10))
-            self.label(picker,'启动器可能常驻；建议选择实际对局程序。助手自身不会显示在候选中。',bg=BG,fg=MUTED,size=9).pack(anchor='w',padx=20,pady=(0,10))
+            self.label(picker,'选择正在运行的应用',bg=BG,size=16,bold=True).pack(anchor='w',padx=20,pady=(18,6))
+            self.label(picker,'默认只显示有窗口的应用（包括已最小化的窗口）。可按 Ctrl 多选。',bg=BG,fg=MUTED).pack(anchor='w',padx=20,pady=(0,10))
             search=tk.StringVar(picker)
+            self.label(picker,'搜索应用、窗口名称或 EXE',bg=BG,fg=MUTED,size=9).pack(anchor='w',padx=20,pady=(0,4))
             ttk.Entry(picker,textvariable=search).pack(fill='x',padx=20,pady=(0,10),ipady=5)
+            options=tk.Frame(picker,bg=BG)
+            options.pack(fill='x',padx=20,pady=(0,10))
+            background=tk.BooleanVar(picker,value=False)
+            counts=self.label(options,'正在读取应用…',fg=MUTED,bg=BG,size=9)
+            counts.pack(side='left')
+            style=ttk.Style(picker)
+            style.configure('ApplicationPicker.Treeview',rowheight=38,font=('Microsoft YaHei UI',10),background='white',fieldbackground='white')
+            style.configure('ApplicationPicker.Treeview.Heading',font=('Microsoft YaHei UI',10,'bold'))
             holder=tk.Frame(picker,bg=BG)
             holder.pack(fill='both',expand=True,padx=20)
-            candidates=ttk.Treeview(holder,columns=('name','pids'),show='headings',selectmode='extended',height=12)
-            candidates.heading('name',text='程序名称')
-            candidates.heading('pids',text='进程 ID')
-            candidates.column('name',width=460)
-            candidates.column('pids',width=180)
+            candidates=ttk.Treeview(holder,columns=('name','kind'),show='tree headings',selectmode='extended',height=9,style='ApplicationPicker.Treeview')
+            candidates.heading('#0',text='应用 / 窗口名称',anchor='w')
+            candidates.heading('name',text='程序名称（EXE）',anchor='w')
+            candidates.heading('kind',text='类型')
+            candidates.column('#0',width=420,minwidth=200)
+            candidates.column('name',width=310,minwidth=180)
+            candidates.column('kind',width=105,minwidth=90,stretch=False)
+            candidates.tag_configure('even',background='#F8F9FD')
+            candidates.tag_configure('odd',background='white')
             scroll=ttk.Scrollbar(holder,orient='vertical',command=candidates.yview)
             candidates.configure(yscrollcommand=scroll.set)
             candidates.pack(side='left',fill='both',expand=True)
             scroll.pack(side='right',fill='y')
+            details=self.label(picker,'找不到游戏？可开启“显示后台进程”，或返回浏览 EXE 添加。',bg=BG,fg=MUTED,size=9,wraplength=890,justify='left')
+            details.pack(anchor='w',padx=20,pady=(8,0))
             snapshot=[]
+            icon_cache={}
+            icon_events=queue.Queue()
+            generation=[0]
+            cancelled=threading.Event()
+            icon_timer=[None]
+            generic=tk.PhotoImage(master=picker,width=24,height=24)
+            generic.put('#EEF0F7',to=(0,0,24,24))
+            generic.put('#9299B0',to=(3,4,21,20))
+            generic.put('#FFFFFF',to=(5,9,19,18))
+            generic.put('#6657D9',to=(5,6,19,8))
+            def drain_icons():
+                if cancelled.is_set(): return
+                try:
+                    while True:
+                        token,key,payload=icon_events.get_nowait()
+                        if token!=generation[0]: continue
+                        try:
+                            icon_cache[key]=tk.PhotoImage(master=picker,data=base64.b64encode(payload),format='png') if payload else generic
+                        except tk.TclError:
+                            icon_cache[key]=generic
+                        if candidates.exists(key): candidates.item(key,image=icon_cache[key])
+                except queue.Empty: pass
+                icon_timer[0]=picker.after(80,drain_icons)
             def filter_list(*_):
                 candidates.delete(*candidates.get_children())
-                query=search.get().casefold().strip()
-                grouped={}
-                for process in snapshot:
-                    name=process['name']
-                    if not name.casefold().endswith('.exe') or name.casefold() in OWN_PROGRAMS or name.casefold().startswith('雷小伊任务助手'): continue
-                    if query and query not in name.casefold(): continue
-                    grouped.setdefault(name,[]).append(str(process['pid']))
-                for name in sorted(grouped,key=str.casefold): candidates.insert('', 'end',values=(name,', '.join(grouped[name])))
+                generation[0]+=1
+                token=generation[0]
+                shown=filter_applications(snapshot,search.get(),background.get())
+                for index,item in enumerate(shown):
+                    key=item['name'].casefold()
+                    title=item['title'] if item['has_window'] else Path(item['name']).stem
+                    candidates.insert('', 'end',iid=key,text=title[:120],image=icon_cache.get(key,generic),values=(item['name'],'窗口应用' if item['has_window'] else '后台进程'),tags=('even' if index%2==0 else 'odd',))
+                counts.configure(text=f'当前显示 {len(shown)} 项'+(' · 已包含后台进程' if background.get() else ' · 后台进程已隐藏'))
+                def load_icons():
+                    for item in shown:
+                        if cancelled.is_set() or generation[0]!=token: return
+                        key=item['name'].casefold()
+                        if key in icon_cache: continue
+                        try: payload=icon_png_for_process(item['icon_pid'])
+                        except Exception: payload=None
+                        icon_events.put((token,key,payload))
+                threading.Thread(target=load_icons,daemon=True).start()
             def refresh_processes():
                 try:
-                    snapshot[:]=list_processes()
+                    snapshot[:]=application_catalog()
                     filter_list()
                 except OSError as exc: messagebox.showerror('无法读取进程',str(exc),parent=picker)
+            def selected_details(_):
+                selection=candidates.selection()
+                if not selection: return
+                item=next((i for i in snapshot if i['name'].casefold()==selection[0]),None)
+                if item: details.configure(text='程序：'+item['name']+'  |  进程 ID：'+', '.join(map(str,item['pids']))+'  |  添加后按程序名称匹配')
+            candidates.bind('<<TreeviewSelect>>',selected_details)
+            ttk.Checkbutton(options,text='显示后台进程',variable=background,command=filter_list).pack(side='right')
             def add_selected():
                 names=[candidates.item(item,'values')[0] for item in candidates.selection()]
                 if not names:
@@ -459,6 +516,15 @@ class TaskApp(tk.Tk):
             ttk.Button(controls,text='刷新进程',style='Soft.TButton',command=refresh_processes).pack(side='left')
             ttk.Button(controls,text='添加所选',style='Accent.TButton',command=add_selected).pack(side='right')
             search.trace_add('write',filter_list)
+            def stop_icons(event):
+                if event.widget!=picker: return
+                cancelled.set()
+                if icon_timer[0] is not None:
+                    try: picker.after_cancel(icon_timer[0])
+                    except tk.TclError: pass
+                icon_cache.clear()
+            picker.bind('<Destroy>',stop_icons,add='+')
+            icon_timer[0]=picker.after(80,drain_icons)
             refresh_processes()
         def toggle():
             item=selected_rule()
