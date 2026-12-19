@@ -2,12 +2,12 @@ import os, sys, time, re, logging, subprocess, msvcrt
 from pathlib import Path
 from game_guard import wait_until_game_exits, running_games
 from app_config import load_executable, process_executable, ROOT
+from control_actions import invoke_button, select_first_account
 BASE = ROOT
 V = BASE / 'vendor'
 sys.path[:0] = [str(V), str(V/'win32'), str(V/'win32/lib'), str(V/'Pythonwin')]
 _dll = os.add_dll_directory(str(V/'pywin32_system32')) if (V/'pywin32_system32').is_dir() else None
 from pywinauto import Desktop
-from pywinauto.keyboard import send_keys
 import win32gui
 import win32api
 import win32con
@@ -145,21 +145,6 @@ def place_on_display_2(w):
         raise RuntimeError('Window could not be placed on selected display')
     logging.info('Window placed on %s: %s at %s', device, w.window_text(), w.rectangle())
 
-def click_at(x, y):
-    wait_until_game_exits()
-    # Cursor coordinates cover the entire virtual desktop, including negative X.
-    win32api.SetCursorPos((x, y))
-    time.sleep(0.15)
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-    time.sleep(0.15)
-
-def click_on_screen(c):
-    wait_until_game_exits()
-    c.set_focus()
-    r = c.rectangle()
-    click_at((r.left+r.right)//2, (r.top+r.bottom)//2)
-
 def launch_hidden():
     left, top, right, bottom = target_monitor()['Work']
     startup = win32process.STARTUPINFO()
@@ -187,7 +172,8 @@ def startup_window():
             texts = '\n'.join(c.window_text() for c in popup.descendants())
             if '更新说明' in texts and '旧版本已无法使用' in texts:
                 reveal_on_target(popup)
-                click_on_screen(button(popup, '取消'))
+                wait_until_game_exits()
+                invoke_button(button(popup, '取消'))
                 logging.info('Optional update prompt cancelled')
         if popup.window_text().strip() in ('信息：', '信息:', '信息'):
             logging.info('Startup information window detected')
@@ -195,7 +181,8 @@ def startup_window():
             if '欢迎' in texts and '每周日常已更新' in texts:
                 reveal_on_target(popup)
                 logging.info('Confirming startup information')
-                click_on_screen(button(popup, '确定'))
+                wait_until_game_exits()
+                invoke_button(button(popup, '确定'))
                 logging.info('Startup information confirmed')
     for w in Desktop(backend='win32').windows(visible_only=False):
         if not is_main_window(w):
@@ -250,24 +237,20 @@ def main():
         raise RuntimeError('Cannot uniquely locate the saved account dropdown')
     account = accounts[0]
     wait_until_game_exits()
-    account.set_focus()
-    account.send_message(0x014F, 1, 0)  # CB_SHOWDROPDOWN
-    time.sleep(0.5)
-    r = account.rectangle()
-    click_at(r.left+20, r.bottom+8)
+    select_first_account(account)
     time.sleep(1)
-    if account.selected_index() != 0:
-        raise RuntimeError('No saved account was selected')
     logging.info('First saved account selected')
     log = wait_for_login_ready(w)
     baseline = log.window_text()
     wait_until_game_exits()
-    button(w, '登录').click()
+    invoke_button(button(w, '登录'))
     logging.info('Login clicked')
     wait_for(lambda: '登录成功' in fresh_text(log, baseline), 180, 'Login was not confirmed')
     logging.info('Login success confirmed')
     wait_until_game_exits()
-    button(w, '开始').click()
+    baseline=log.window_text()
+    invoke_button(button(w, '开始'))
+    wait_for(lambda: any(c.class_name()=='Button' and c.window_text()=='停止' and c.is_visible() for c in controls(w)) or '执行完毕' in fresh_text(log,baseline),30,'Start was requested but execution was not confirmed')
     logging.info('Success: Start clicked; automation exiting and software left running')
     return
 
