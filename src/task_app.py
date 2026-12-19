@@ -15,6 +15,7 @@ from game_guard import running_games
 from app_config import load_executable, save_executable
 from version import VERSION, REPOSITORY
 from update_client import check_update, download_update, start_installer
+from powershell_runner import task_call
 
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
 BG = '#F4F5FA'
@@ -31,18 +32,19 @@ def backend(action='status', daily_time=None):
     script = ROOT / 'task_manager.ps1'
     if not script.is_file():
         raise RuntimeError('找不到任务管理文件，请将 App 保留在原文件夹内。')
-    pwsh = Path(r'C:\Program Files\PowerShell\7\pwsh.exe')
-    command = [str(pwsh) if pwsh.is_file() else 'powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-File', str(script), '-Action', action]
     if daily_time is not None:
         if not valid_time(daily_time):
             raise ValueError('请按 00:10 的格式填写北京时间。')
-        command.extend(['-Time', daily_time])
+    command,env=task_call(script,action,daily_time or '00:10')
     result = subprocess.run(command, capture_output=True, encoding='utf-8-sig', errors='replace',
-                            creationflags=subprocess.CREATE_NO_WINDOW, timeout=40)
+                            creationflags=subprocess.CREATE_NO_WINDOW, timeout=40,env=env)
     try:
         data = json.loads(result.stdout.strip())
     except (ValueError, TypeError):
-        raise RuntimeError((result.stderr or result.stdout or '无法读取任务状态。').strip()[:700])
+        error=(result.stderr or result.stdout or '无法读取任务状态。').strip()
+        if 'about_Execution_Policies' in error or 'PSSecurityException' in error:
+            raise RuntimeError('Windows 策略阻止运行任务助手的辅助脚本。请由设备管理员允许该应用；本程序不会修改全局策略。')
+        raise RuntimeError(error[:700])
     if result.returncode or not data.get('ok'):
         error = data.get('error', '操作失败')
         translations = {
@@ -271,6 +273,13 @@ class TaskApp(tk.Tk):
                     note = {'status':'状态已更新' if payload.get('exists') else '请到“使用说明”点击“安装 / 修复定时任务”','install':'定时任务已安装或修复','save-time':'北京时间已保存','enable':'定时任务已启用','disable':'定时任务已暂停，当前已开始的运行不会中止','run':'已提交运行；游戏开启时会先等待'}.get(action,'已完成')
                     self.notice.set(f'{note}  ·  {datetime.now():%H:%M:%S}')
                 else:
+                    if action=='status':
+                        self.metrics['state'].configure(text='读取失败',fg='#B05050')
+                        self.metrics['next'].configure(text='—')
+                        self.metrics['last'].configure(text='—')
+                        self.enabled_badge.configure(text='状态暂不可用',fg=MUTED)
+                        for button in (self.save_btn,self.toggle_btn,self.run_btn):
+                            button.configure(state='disabled')
                     self.notice.set('操作未完成：'+payload)
                     if action!='status':
                         messagebox.showerror('操作未完成',payload,parent=self)

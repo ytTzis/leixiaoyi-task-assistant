@@ -109,5 +109,7 @@ def start_installer(stage):
     shutil.copy2(ROOT/'updater.ps1',worker)
     import os
     pwsh=Path(r'C:\Program Files\PowerShell\7\pwsh.exe')
-    command=[str(pwsh) if pwsh.exists() else 'powershell.exe','-NoProfile','-NonInteractive','-File',str(worker),'-Root',str(ROOT),'-Stage',str(stage),'-ParentId',str(os.getpid())]
-    return subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW)
+    command=[str(pwsh) if pwsh.exists() else 'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(worker),'-Root',str(ROOT),'-Stage',str(stage),'-ParentId',str(os.getpid())]
+    env=dict(os.environ)
+    env.pop('PSModulePath',None)
+    return subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW,env=env)
