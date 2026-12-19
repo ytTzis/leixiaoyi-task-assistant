@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A487FF"/>
+      <stop offset="0.48" stop-color="#7861E8"/>
+      <stop offset="1" stop-color="#493594"/>
+    </linearGradient>
+    <radialGradient id="light" cx="0.23" cy="0.12" r="0.9">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="218" fill="url(#tile)"/>
+  <rect x="64" y="64" width="896" height="896" rx="218" fill="url(#light)"/>
+  <rect x="68" y="68" width="888" height="888" rx="214" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="6"/>
+  <path d="M658 304 A254 254 0 1 1 366 304" fill="none" stroke="#FFFFFF" stroke-opacity="0.86" stroke-width="56" stroke-linecap="round"/>
+  <path d="M556 258 L380 526 L501 526 L462 747 L670 442 L544 442 Z" transform="translate(0 12)" fill="#291B69" opacity="0.16"/>
+  <path d="M556 258 L380 526 L501 526 L462 747 L670 442 L544 442 Z" fill="#FFFFFF"/>
+</svg>
